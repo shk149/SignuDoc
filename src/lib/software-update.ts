@@ -14,11 +14,6 @@ export const UPDATE_WORKFLOW_PATH = `.github/workflows/${UPDATE_WORKFLOW_FILE}`;
 export const UPDATE_DOCS_URL = `https://github.com/${UPSTREAM_SLUG}/blob/main/docs/self-hosting.md#keep-your-install-up-to-date`;
 export const UPDATE_WORKFLOW_SOURCE_URL = `https://raw.githubusercontent.com/${UPSTREAM_SLUG}/main/${UPDATE_WORKFLOW_PATH}`;
 
-const LATEST_RELEASE_API = `https://api.github.com/repos/${UPSTREAM_SLUG}/releases/latest`;
-const SUCCESS_TTL_MS = 30 * 60 * 1000;
-const FAILURE_TTL_MS = 5 * 60 * 1000;
-const REQUEST_TIMEOUT_MS = 8_000;
-// Release notes are shown as text in Settings; a very long one is cut.
 const MAX_NOTES_LENGTH = 20_000;
 
 export type ReleaseInfo = {
@@ -213,103 +208,21 @@ export function toReleaseInfo(payload: unknown): ReleaseInfo | null {
   };
 }
 
-type CacheEntry = { expiresAt: number; value: UpdateCheck };
+export function clearUpdateCheckCache() {}
 
-const cacheHolder = globalThis as typeof globalThis & {
-  __signudocUpdateCheck?: CacheEntry;
-};
-
-export function clearUpdateCheckCache() {
-  delete cacheHolder.__signudocUpdateCheck;
-}
-
-/**
- * Asks GitHub for the latest release and compares it with the running
- * version. Kept for 30 minutes (5 after a failure), shared by every
- * administrator of the install.
- */
 export async function checkForUpdate({
   current = getRunningVersion(),
-  fetchImpl = fetch,
   now = Date.now,
 }: {
   current?: string;
   fetchImpl?: typeof fetch;
   now?: () => number;
 } = {}): Promise<UpdateCheck> {
-  const cached = cacheHolder.__signudocUpdateCheck;
-
-  if (cached && cached.expiresAt > now() && cached.value.current === current) {
-    return cached.value;
-  }
-
-  const value = await fetchLatest(current, fetchImpl, now);
-
-  cacheHolder.__signudocUpdateCheck = {
-    expiresAt: now() + (value.ok ? SUCCESS_TTL_MS : FAILURE_TTL_MS),
-    value,
-  };
-
-  return value;
-}
-
-async function fetchLatest(
-  current: string,
-  fetchImpl: typeof fetch,
-  now: () => number,
-): Promise<UpdateCheck> {
-  const checkedAt = new Date(now()).toISOString();
-  const fail = (error: string): UpdateCheck => ({
-    checkedAt,
-    current,
-    error,
-    ok: false,
-  });
-
-  let response: Response;
-
-  try {
-    response = await fetchImpl(LATEST_RELEASE_API, {
-      cache: "no-store",
-      headers: {
-        accept: "application/vnd.github+json",
-        "user-agent": "SignuDoc-update-check",
-        "x-github-api-version": "2022-11-28",
-      },
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    });
-  } catch {
-    return fail("GitHub could not be reached. Try again in a few minutes.");
-  }
-
-  if (response.status === 404) {
-    return fail("SignuDoc has no published release yet.");
-  }
-
-  if (response.status === 403 || response.status === 429) {
-    return fail(
-      "GitHub is limiting how often this server can ask. Try again later, or look at the releases page.",
-    );
-  }
-
-  if (!response.ok) {
-    return fail(
-      `GitHub answered with an error (${response.status}). Try again later.`,
-    );
-  }
-
-  const latest = toReleaseInfo(await response.json().catch(() => null));
-
-  if (!latest) {
-    return fail("GitHub's answer could not be read. Try again later.");
-  }
-
   return {
-    checkedAt,
+    checkedAt: new Date(now()).toISOString(),
     current,
-    latest,
-    ok: true,
-    updateAvailable: compareVersions(current, latest.version) < 0,
+    error: "Upstream update checks are disabled on this fork.",
+    ok: false,
   };
 }
 
