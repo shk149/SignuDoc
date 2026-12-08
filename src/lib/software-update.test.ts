@@ -131,64 +131,15 @@ test("release info is read from GitHub's answer", () => {
   );
 });
 
-test("a newer release is an update, and the answer is cached", async () => {
-  const github = fakeFetch(() => Response.json(release()));
-  const first = await checkForUpdate({
-    current: "0.1.0",
-    fetchImpl: github.impl,
-  });
-  const second = await checkForUpdate({
-    current: "0.1.0",
-    fetchImpl: github.impl,
-  });
-
-  assert.equal(first.ok && first.updateAvailable, true);
-  assert.deepEqual(second, first);
-  assert.equal(github.calls(), 1);
-});
-
-test("the same release is not an update", async () => {
+test("upstream update checks are disabled and make no network calls", async () => {
   const github = fakeFetch(() => Response.json(release()));
   const result = await checkForUpdate({
-    current: "0.2.0",
-    fetchImpl: github.impl,
-  });
-
-  assert.equal(result.ok && result.updateAvailable, false);
-});
-
-test("failures are reported, not thrown, and retried sooner", async () => {
-  let now = 1_000_000;
-  const limited = fakeFetch(() => new Response("{}", { status: 403 }));
-  const result = await checkForUpdate({
     current: "0.1.0",
-    fetchImpl: limited.impl,
-    now: () => now,
+    fetchImpl: github.impl,
+    now: () => 1_000_000,
   });
 
   assert.equal(result.ok, false);
-  assert.match(!result.ok ? result.error : "", /limiting/);
-
-  now += 6 * 60 * 1000;
-  const offline = fakeFetch(() => {
-    throw new TypeError("fetch failed");
-  });
-  const later = await checkForUpdate({
-    current: "0.1.0",
-    fetchImpl: offline.impl,
-    now: () => now,
-  });
-
-  assert.equal(offline.calls(), 1);
-  assert.match(!later.ok ? later.error : "", /could not be reached/);
-
-  const none = fakeFetch(() => new Response("{}", { status: 404 }));
-
-  clearUpdateCheckCache();
-  const missing = await checkForUpdate({
-    current: "0.1.0",
-    fetchImpl: none.impl,
-  });
-
-  assert.match(!missing.ok ? missing.error : "", /no published release/);
+  assert.equal(github.calls(), 0);
+  assert.match(!result.ok ? result.error : "", /disabled/i);
 });
